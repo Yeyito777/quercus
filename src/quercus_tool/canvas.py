@@ -4,7 +4,7 @@ import re
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urljoin, urlsplit
 
 from .client import CanvasClient
 from .content import parse_html
@@ -594,6 +594,93 @@ class Quercus:
             "body": body,
             "links": links,
             "htmlUrl": value.get("html_url"),
+        }
+
+    def syllabus(self, course_id: int) -> dict[str, Any]:
+        value = self.client.get_json(
+            f"/api/v1/courses/{course_id}", params=[("include[]", "syllabus_body")],
+        )
+        if not isinstance(value, dict) or value.get("id") != course_id:
+            raise NetworkError("Quercus returned an invalid syllabus response")
+        body, links = parse_html(value.get("syllabus_body"))
+        return {"body": body, "links": links, "htmlUrl": f"https://q.utoronto.ca/courses/{course_id}/assignments/syllabus"}
+
+    def guide(self, course_id: int, *, limit: int = 24) -> dict[str, Any]:
+        """Explicit bounded discovery; never follow quizzes, assignments, or external origins."""
+        limit = min(max(limit, 1), 24)
+        syllabus = self.syllabus(course_id)
+        base = f"https://q.utoronto.ca/courses/{course_id}/"
+        queue: list[str] = []
+        seen: set[str] = set()
+        gaps: list[dict[str, Any]] = []
+
+        def enqueue(url: str) -> None:
+            try:
+                parsed = urlsplit(urljoin(base, url))
+                if (parsed.scheme != "https" or parsed.netloc != "q.utoronto.ca"):
+                    return
+                match = re.fullmatch(rf"/courses/{course_id}/pages/([^/]+)", parsed.path)
+                if not match:
+                    return
+                slug = unquote(match[1])
+                if len(slug) > 500 or any(c in slug for c in ("/", "\\", "\x00")) or slug in (".", ".."):
+                    return
+                if slug not in seen:
+                    seen.add(slug)
+                    queue.append(slug)
+            except ValueError:
+                return
+
+        for link in syllabus["links"]:
+            enqueue(link["url"])
+        front = None
+        try:
+            raw = self.client.get_json(f"/api/v1/courses/{course_id}/front_page")
+            if not isinstance(raw, dict):
+                raise NetworkError("Quercus returned an invalid front page")
+            body, links = parse_html(raw.get("body"))
+            front = {**self._project_page(raw), "body": body, "links": links}
+            for link in links:
+                enqueue(link["url"])
+        except NetworkError as error:
+            if error.status_code not in (403, 404):
+                raise
+            gaps.append({"source": "front_page", "status": error.status_code})
+        for item in self._visible_module_items(course_id):
+            if str(item.get("type", "")).casefold() == "page" and item.get("page_url"):
+                enqueue(base + "pages/" + quote(str(item["page_url"]), safe=""))
+            if item.get("external_url"):
+                enqueue(str(item["external_url"]))
+        pages = []
+        returned: set[Any] = set()
+        index = 0
+        while index < len(queue) and index < limit:
+            slug = queue[index]
+            index += 1
+            try:
+                page = self.page(course_id, slug)
+            except NetworkError as error:
+                if error.status_code not in (403, 404):
+                    raise
+                gaps.append({"source": slug, "status": error.status_code})
+                continue
+            identity = page.get("id") or page.get("url") or slug
+            if identity in returned:
+                continue
+            returned.add(identity)
+            if page.get("url"):
+                seen.add(page["url"])
+            pages.append(page)
+            for link in page["links"]:
+                enqueue(link["url"])
+        return {
+            "syllabus": syllabus, "frontPage": front, "pages": pages,
+            "discovery": {
+                "source": "syllabus+front_page+modules+linked_pages", "complete": False,
+                "linkedTraversalExhausted": index == len(queue), "requestLimit": limit,
+                "unvisitedPages": queue[index:], "gaps": gaps,
+                "reason": "Bounded same-course page graph, not a complete course inventory. External tools, files, quizzes, assignments, navigation-only and unlinked pages are not crawled. Use their explicit commands/browser checks separately.",
+            },
         }
 
     def grades(self, course_id: int, *, limit: int) -> dict[str, Any]:

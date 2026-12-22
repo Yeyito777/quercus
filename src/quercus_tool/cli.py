@@ -314,6 +314,24 @@ def command_page(args: argparse.Namespace) -> None:
             print(f"  {link.get('url')}{label}")
 
 
+def command_guide(args: argparse.Namespace) -> None:
+    course, quercus = course_context(args.course)
+    result = quercus.guide(int(course["id"]), limit=args.limit)
+    if args.json:
+        emit_json({"course": course, **result})
+        return
+    print(_course_title(course))
+    _print_discovery(result["discovery"])
+    for name, page in [("Syllabus", result["syllabus"]), ("Front page", result["frontPage"])]:
+        if page:
+            print(f"\n=== {name} ===\n{page.get('body') or ''}")
+            for link in page.get("links", []):
+                print(f"  {link.get('url')}")
+    for page in result["pages"]:
+        print(f"\n=== {page.get('title')} ===\n{page.get('htmlUrl')}\nUpdated: {page.get('updatedAt')}\n{page.get('body') or ''}")
+    print("\nDiscovery details: " + json.dumps(result["discovery"]))
+
+
 def command_grades(args: argparse.Namespace) -> None:
     course, quercus = course_context(args.course)
     grades = quercus.grades(int(course["id"]), limit=args.limit)
@@ -422,6 +440,12 @@ def parser() -> argparse.ArgumentParser:
     page.add_argument("page", help="page ID or URL slug")
     add_json(page)
     page.set_defaults(func=command_page)
+
+    guide = commands.add_parser("guide", help="read syllabus/front page and discover linked course-policy pages (bounded, not exhaustive)")
+    guide.add_argument("course")
+    guide.add_argument("--limit", type=int, default=24, help="maximum linked pages to read (1-24)")
+    add_json(guide)
+    guide.set_defaults(func=command_guide)
 
     grades = commands.add_parser("grades", help="show only the current user's aggregate and assignment grade status")
     grades.add_argument("course")

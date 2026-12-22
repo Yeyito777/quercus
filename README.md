@@ -1,5 +1,20 @@
 # quercus
 
+## Course-policy discovery (Sep 2026)
+
+`quercus guide COURSE --json` reads the full syllabus, front page and up to
+24 same-course pages discovered from their links and visible modules. It follows
+page-to-page links, so syllabus-only policies (e.g. CSC148 Weekly Labs) are no
+longer invisible when Canvas disables the Pages collection. `--limit 1..24`
+bounds linked-page requests. Returned page bodies and links are not abbreviated.
+
+This is explicitly **not an exhaustive course export**: inspect `discovery`,
+`unvisitedPages` and `gaps`. It does not crawl external tools, assessment attempts,
+files, or navigation-only/unlinked pages. Continue using modules, assignments,
+files, announcements and browser navigation for their separate coverage. The
+existing `pages` command retains its module-only fallback and incomplete flag.
+Use `page COURSE EXACT-SLUG --json` to read any explicitly identified page.
+
 An unofficial, user-local, strictly read-only CLI for the University of Toronto's Quercus (Canvas LMS) instance.
 
 `quercus` delegates browser sign-in and renewal to an isolated persistent [`vimbrowser`](https://github.com/Yeyito777/vimbrowser) context, imports the resulting first-party Canvas cookies, and calls a small allowlist of Canvas HTTPS `GET` endpoints. It can inspect courses, announcements, assignments, modules, files, pages, and the authenticated student's own grade/submission state. It can also download one explicitly selected course file.

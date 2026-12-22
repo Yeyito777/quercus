@@ -32,6 +32,7 @@ _API_PATHS = (
     re.compile(r"^/api/v1/courses/[1-9][0-9]*/files/[1-9][0-9]*$"),
     re.compile(r"^/api/v1/courses/[1-9][0-9]*/enrollments$"),
     re.compile(r"^/api/v1/courses/[1-9][0-9]*/pages$"),
+    re.compile(r"^/api/v1/courses/[1-9][0-9]*/front_page$"),
     re.compile(r"^/api/v1/courses/[1-9][0-9]*/pages/[^/]+$"),
     re.compile(r"^/api/v1/announcements$"),
 )
