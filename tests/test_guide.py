@@ -1,9 +1,9 @@
-import pytest
+import unittest
 
 from quercus_tool.canvas import Quercus
+from quercus_tool.cli import parser
 from quercus_tool.client import CanvasClient
 from quercus_tool.errors import NetworkError
-from quercus_tool.cli import parser
 
 
 class Client:
@@ -32,33 +32,31 @@ class Client:
         return [{'items': [{'type': 'Page', 'page_url': 'module-guide'}]}]
 
 
-def test_guide_finds_syllabus_only_policy_and_is_bounded_same_course():
-    client = Client()
-    result = Quercus(client).guide(42)
-    assert [p['url'] for p in result['pages']] == ['labs', 'guide', 'module-guide', 'policy']
-    assert result['discovery']['linkedTraversalExhausted']
-    assert not result['discovery']['complete']
-    assert len(client.paths) == 6
-    assert not any('/quizzes/' in p or '/assignments/' in p or 'evil' in p for p in client.paths)
+class GuideTests(unittest.TestCase):
+    def test_guide_finds_syllabus_only_policy_and_is_bounded_same_course(self):
+        client = Client()
+        result = Quercus(client).guide(42)
+        assert [p['url'] for p in result['pages']] == ['labs', 'guide', 'module-guide', 'policy']
+        assert result['discovery']['linkedTraversalExhausted']
+        assert not result['discovery']['complete']
+        assert len(client.paths) == 6
+        assert not any('/quizzes/' in p or '/assignments/' in p or 'evil' in p for p in client.paths)
 
+    def test_guide_reports_unvisited_not_false_complete(self):
+        result = Quercus(Client()).guide(42, limit=1)
+        assert len(result['pages']) == 1
+        assert result['discovery']['unvisitedPages']
+        assert not result['discovery']['linkedTraversalExhausted']
 
-def test_guide_reports_unvisited_not_false_complete():
-    result = Quercus(Client()).guide(42, limit=1)
-    assert len(result['pages']) == 1
-    assert result['discovery']['unvisitedPages']
-    assert not result['discovery']['linkedTraversalExhausted']
+    def test_guide_propagates_network_failure(self):
+        class Broken(Client):
+            def get_json(self, path, **kwargs):
+                raise NetworkError('unavailable')
+        with self.assertRaises(NetworkError):
+            Quercus(Broken()).guide(42)
 
-
-def test_guide_propagates_network_failure():
-    class Broken(Client):
-        def get_json(self, path, **kwargs):
-            raise NetworkError('unavailable')
-    with pytest.raises(NetworkError):
-        Quercus(Broken()).guide(42)
-
-
-def test_front_page_readonly_allowlist_and_parser():
-    assert CanvasClient.validate_api_url('/api/v1/courses/42/front_page').endswith('/front_page')
-    with pytest.raises(NetworkError):
-        CanvasClient.validate_api_url('/api/v1/courses/42/quizzes/123')
-    assert parser().parse_args(['guide', '42', '--json']).limit == 24
+    def test_front_page_readonly_allowlist_and_parser(self):
+        assert CanvasClient.validate_api_url('/api/v1/courses/42/front_page').endswith('/front_page')
+        with self.assertRaises(NetworkError):
+            CanvasClient.validate_api_url('/api/v1/courses/42/quizzes/123')
+        assert parser().parse_args(['guide', '42', '--json']).limit == 24
