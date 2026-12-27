@@ -149,11 +149,12 @@ def command_courses(args: argparse.Namespace) -> None:
 
 
 def command_announcements(args: argparse.Namespace) -> None:
+    since = parse_duration(args.since) if args.since is not None else None
     course, quercus = course_context(args.course)
     rows = quercus.announcements(
         int(course["id"]),
         limit=args.limit,
-        since=parse_duration(args.since) if args.since else None,
+        since=since,
     )
     result = {"course": course, "announcements": rows}
     if args.json:
@@ -215,6 +216,10 @@ def command_assignments(args: argparse.Namespace) -> None:
         print(f"  Submission: {_print_submission(row.get('submission'))}")
         if args.details and row.get("description"):
             print("\n" + row["description"])
+        if args.details and row.get("links"):
+            print("\nLinks:")
+            for link in row["links"]:
+                print(f"  {link.get('url')}")
 
 
 def command_modules(args: argparse.Namespace) -> None:
@@ -239,11 +244,12 @@ def command_modules(args: argparse.Namespace) -> None:
 
 
 def command_files(args: argparse.Namespace) -> None:
+    since = parse_duration(args.since) if args.since is not None else None
     course, quercus = course_context(args.course)
     rows = quercus.files(
         int(course["id"]),
         limit=args.limit,
-        since=parse_duration(args.since) if args.since else None,
+        since=since,
         search=args.search,
     )
     discovery = _discovery(rows)
@@ -359,8 +365,21 @@ def add_limit(parser: argparse.ArgumentParser, default: int = 100) -> None:
     parser.add_argument("--limit", "-n", type=int, default=default, help="maximum items (1-100)")
 
 
-def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(
+class _JsonParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        # argparse can include arbitrary argument values. Keep the option name
+        # and reason without printing the caller's input.
+        if message.startswith("argument "):
+            message = ":".join(message.split(":", 2)[:2])
+        elif not message.startswith("the following arguments are required:"):
+            message = "invalid arguments"
+        emit_error(UsageError(f"{message}. See {self.prog} --help"), as_json=True)
+        self.exit(2)
+
+
+def parser(*, json_errors: bool = False) -> argparse.ArgumentParser:
+    parser_type = _JsonParser if json_errors else argparse.ArgumentParser
+    root = parser_type(
         prog="quercus",
         description="Unofficial strictly read-only Quercus/Canvas CLI using a private browser session.",
     )
@@ -456,7 +475,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
-    args = parser().parse_args()
+    args = parser(json_errors="--json" in sys.argv[1:]).parse_args()
     as_json = bool(getattr(args, "json", False))
     try:
         if hasattr(args, "limit") and not 1 <= args.limit <= 100:

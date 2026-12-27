@@ -145,7 +145,9 @@ Examples:
 ./quercus download MAT101 67890 --out ~/Downloads/quercus
 ```
 
-`--since` accepts a positive integer followed by `m`, `h`, `d`, or `w`.
+`--since` accepts an integer from 1 to 100000 followed by `m`, `h`, `d`, or `w`.
+An invalid duration fails before course lookup. `assignments --details` includes
+extracted links in both text and JSON output.
 
 `files` and `pages` report a discovery source and completeness. Normal Canvas collection results are
 `collection (complete)`. For the narrowly recognized Canvas responses indicating that a course has
@@ -212,7 +214,9 @@ QUERCUS_VIMBROWSER_CONTEXT
 
 ## JSON and exit codes
 
-Successful JSON has `schemaVersion: 1` and a `data` value. Structured errors use the same version and an `error` object. Credentials and cookie names/values are never included.
+Successful JSON has `schemaVersion: 1` and a `data` value. With `--json`, errors
+including invalid arguments use the same version and an `error` object on stderr.
+Credentials and cookie names/values are never included.
 
 | Code | Meaning |
 |---:|---|

@@ -49,9 +49,10 @@ def parse_duration(value: str, *, now: datetime | None = None) -> datetime:
     match = _DURATION.fullmatch(str(value).strip().casefold())
     if not match:
         raise UsageError("duration must be a positive integer followed by m, h, d, or w")
-    number = int(match.group(1))
-    if number > 100_000:
+    digits = match.group(1)
+    if len(digits) > 6 or int(digits) > 100_000:
         raise UsageError("duration is unreasonably large")
+    number = int(digits)
     unit = match.group(2)
     seconds = number * {"m": 60, "h": 3600, "d": 86400, "w": 604800}[unit]
     current = now or datetime.now(UTC)

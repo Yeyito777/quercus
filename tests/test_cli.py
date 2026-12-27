@@ -8,12 +8,12 @@ import sys
 import tempfile
 import unittest
 from argparse import Namespace
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from quercus_tool.canvas import DiscoveryList
-from quercus_tool.cli import command_files, command_logout, command_pages
+from quercus_tool.cli import command_files, command_logout, command_pages, main
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -60,6 +60,51 @@ class CliTests(unittest.TestCase):
         result = self.run_cli("courses", "--limit", "101", "--json")
         self.assertEqual(result.returncode, 2)
         self.assertEqual(json.loads(result.stderr)["error"]["kind"], "UsageError")
+
+    def test_json_usage_errors_also_cover_argument_parsing(self):
+        for args in (("courses", "--limit", "PRIVATE"), ("pages",),
+                     ("courses", "--unknown", "PRIVATE"), ("courses", "--state", "PRIVATE")):
+            with self.subTest(args=args):
+                result = self.run_cli(*args, "--json")
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn("PRIVATE", result.stderr)
+                payload = json.loads(result.stderr)
+                self.assertEqual(payload["schemaVersion"], 1)
+                self.assertEqual(payload["error"]["kind"], "UsageError")
+                self.assertEqual(payload["error"]["exitCode"], 2)
+        plain = self.run_cli("pages")
+        self.assertEqual(plain.returncode, 2)
+        self.assertIn("usage:", plain.stderr)
+
+    def test_since_must_be_valid_before_course_lookup(self):
+        for command in ("files", "announcements"):
+            for value in ("", "0d", "7days", "9" * 5000 + "h"):
+                error = io.StringIO()
+                with (
+                    patch.object(sys, "argv", ["quercus", command, "10", "--since", value, "--json"]),
+                    patch("quercus_tool.cli.course_context", side_effect=AssertionError("course lookup")),
+                    redirect_stderr(error),
+                    self.assertRaises(SystemExit) as raised,
+                ):
+                    main()
+                self.assertEqual(raised.exception.code, 2)
+                self.assertEqual(json.loads(error.getvalue())["error"]["kind"], "UsageError")
+
+    def test_details_include_extracted_links_even_without_description_text(self):
+        quercus = Mock()
+        quercus.assignments.return_value = [{
+            "id": 5, "description": "", "links": [{"url": "https://example.test/material"}],
+        }]
+        for flags in ([], ["--details"]):
+            output = io.StringIO()
+            with (
+                patch.object(sys, "argv", ["quercus", "assignments", "10", *flags]),
+                patch("quercus_tool.cli.course_context", return_value=({"id": 10}, quercus)),
+                redirect_stdout(output),
+            ):
+                main()
+            self.assertEqual("https://example.test/material" in output.getvalue(), bool(flags))
 
     def test_logout_json_says_vimbrowser_session_is_preserved(self):
         output = io.StringIO()
