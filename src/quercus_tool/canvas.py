@@ -410,13 +410,30 @@ class Quercus:
         normalized = " ".join(error.response_detail.casefold().split()).rstrip(".")
         return error.status_code == status and normalized == detail
 
-    def _visible_module_items(self, course_id: int) -> list[dict[str, Any]]:
+    def _visible_module_items(
+        self, course_id: int, *, gaps: list[dict[str, Any]] | None = None,
+    ) -> list[dict[str, Any]]:
         """Return a bounded, stable sequence of item references Canvas exposed in modules."""
-        modules = self.client.collect(
-            f"/api/v1/courses/{course_id}/modules",
+        def collect(
+            source: str, params: list[tuple[str, Any]], limit: int, fallback: list[dict[str, Any]],
+        ) -> list[dict[str, Any]]:
+            try:
+                return self.client.collect(
+                    f"/api/v1/courses/{course_id}/{source}", params=params, limit=limit,
+                    max_pages=MODULE_DISCOVERY_COLLECTION_PAGES,
+                )
+            except NetworkError as error:
+                # Only guide can report partial discovery with individual gaps.
+                if gaps is None or error.status_code not in (403, 404):
+                    raise
+                gaps.append({"source": source, "status": error.status_code})
+                return fallback
+
+        modules = collect(
+            "modules",
             params=[("include[]", "items"), ("include[]", "content_details"), ("per_page", 100)],
             limit=MODULE_DISCOVERY_MAX_MODULES,
-            max_pages=MODULE_DISCOVERY_COLLECTION_PAGES,
+            fallback=[],
         )
         result: list[dict[str, Any]] = []
         item_collections = 0
@@ -434,11 +451,11 @@ class Quercus:
                         break
                     # Discovery permits only one 100-item page per module.
                     requested = min(count if isinstance(count, int) and count > 0 else 100, remaining, 100)
-                    raw_items = self.client.collect(
-                        f"/api/v1/courses/{course_id}/modules/{module_id}/items",
+                    raw_items = collect(
+                        f"modules/{module_id}/items",
                         params=[("include[]", "content_details"), ("per_page", 100)],
                         limit=max(1, requested),
-                        max_pages=MODULE_DISCOVERY_COLLECTION_PAGES,
+                        fallback=raw_items,
                     )
                     item_collections += 1
             for item in raw_items:
@@ -635,8 +652,6 @@ class Quercus:
             except ValueError:
                 return
 
-        for link in syllabus["links"]:
-            enqueue(link["url"])
         front = None
         try:
             raw = self.client.get_json(f"/api/v1/courses/{course_id}/front_page")
@@ -644,19 +659,26 @@ class Quercus:
                 raise NetworkError("Quercus returned an invalid front page")
             body, links = parse_html(raw.get("body"))
             front = {**self._project_page(raw), "body": body, "links": links}
-            for link in links:
-                enqueue(link["url"])
+            if front.get("url"):
+                seen.add(front["url"])
         except NetworkError as error:
             if error.status_code not in (403, 404):
                 raise
             gaps.append({"source": "front_page", "status": error.status_code})
-        for item in self._visible_module_items(course_id):
+        for link in syllabus["links"]:
+            enqueue(link["url"])
+        if front:
+            for link in front["links"]:
+                enqueue(link["url"])
+        for item in self._visible_module_items(course_id, gaps=gaps):
             if str(item.get("type", "")).casefold() == "page" and item.get("page_url"):
                 enqueue(base + "pages/" + quote(str(item["page_url"]), safe=""))
             if item.get("external_url"):
                 enqueue(str(item["external_url"]))
         pages = []
         returned: set[Any] = set()
+        if front and front.get("id"):
+            returned.add(front["id"])
         index = 0
         while index < len(queue) and index < limit:
             slug = queue[index]
