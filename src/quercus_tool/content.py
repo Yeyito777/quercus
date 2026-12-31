@@ -33,6 +33,10 @@ class _CanvasHTML(HTMLParser):
             return
         if tag in _BLOCKS:
             self.parts.append("\n")
+        if tag == "img":
+            alt = dict(attrs).get("alt")
+            if alt:
+                self.handle_data(alt)
         if tag == "a":
             href = dict(attrs).get("href")
             self._anchor_href = href if isinstance(href, str) else None
@@ -46,8 +50,8 @@ class _CanvasHTML(HTMLParser):
         if self._ignored:
             return
         if tag == "a" and self._anchor_href:
-            candidate = urljoin(CANVAS_BASE_URL + "/", self._anchor_href)
             try:
+                candidate = urljoin(CANVAS_BASE_URL + "/", self._anchor_href)
                 parsed = urlsplit(candidate)
             except ValueError:
                 parsed = None
