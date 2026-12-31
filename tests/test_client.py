@@ -2,13 +2,35 @@ from __future__ import annotations
 
 import unittest
 
+import requests
 from helpers import FakeResponse, FakeTransport, session
 
 from quercus_tool.client import CanvasClient
 from quercus_tool.errors import NetworkError, SessionRejectedError
 
 
+class InterruptedResponse(FakeResponse):
+    def iter_content(self, chunk_size=65536):
+        yield b"partial"
+        raise requests.exceptions.ChunkedEncodingError("connection dropped at PRIVATE_URL")
+
+    def close(self):
+        self.closed = True
+
+
 class ClientTests(unittest.TestCase):
+    def test_interrupted_stream_is_a_clean_network_error_for_json_and_downloads(self):
+        for method, path in (("get_json", "/api/v1/users/self/profile"), ("get_bytes", "/files/12/download")):
+            with self.subTest(method=method):
+                response = InterruptedResponse(200, b"")
+                transport = FakeTransport([response])
+                client = CanvasClient(session(), transport=transport)
+                with self.assertRaises(NetworkError) as caught:
+                    getattr(client, method)(path)
+                self.assertNotIn("PRIVATE_URL", str(caught.exception))
+                self.assertTrue(response.closed)
+                self.assertEqual(len(transport.calls), 1)
+
     def test_api_get_is_cookie_authenticated_and_redirects_disabled(self):
         transport = FakeTransport([FakeResponse(200, {"id": 42})])
         client = CanvasClient(session(), transport=transport)

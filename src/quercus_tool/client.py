@@ -180,12 +180,15 @@ class CanvasClient:
         except ValueError:
             pass
         data = bytearray()
-        for chunk in response.iter_content(chunk_size=64 * 1024):
-            if not chunk:
-                continue
-            data.extend(chunk)
-            if len(data) > maximum:
-                raise NetworkError("Quercus response exceeded the configured safety limit")
+        try:
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                if not chunk:
+                    continue
+                data.extend(chunk)
+                if len(data) > maximum:
+                    raise NetworkError("Quercus response exceeded the configured safety limit")
+        except requests.RequestException:
+            raise NetworkError("the Quercus response was interrupted") from None
         return bytes(data)
 
     @staticmethod
