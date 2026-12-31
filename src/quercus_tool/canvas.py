@@ -423,6 +423,8 @@ class Quercus:
         for module in modules:
             raw_items = module.get("items") if isinstance(module.get("items"), list) else []
             count = module.get("items_count")
+            if count == 0 and not raw_items:
+                continue
             is_truncated = isinstance(count, int) and count > len(raw_items)
             if (not raw_items or is_truncated) and item_collections < MODULE_DISCOVERY_MAX_ITEM_COLLECTIONS:
                 module_id = module.get("id")
@@ -430,7 +432,8 @@ class Quercus:
                     remaining = MODULE_DISCOVERY_MAX_ITEMS - len(result)
                     if remaining <= 0:
                         break
-                    requested = min(count if isinstance(count, int) and count > 0 else 100, remaining)
+                    # Discovery permits only one 100-item page per module.
+                    requested = min(count if isinstance(count, int) and count > 0 else 100, remaining, 100)
                     raw_items = self.client.collect(
                         f"/api/v1/courses/{course_id}/modules/{module_id}/items",
                         params=[("include[]", "content_details"), ("per_page", 100)],

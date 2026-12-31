@@ -3,11 +3,14 @@ from __future__ import annotations
 import unittest
 from datetime import UTC, datetime
 
+from helpers import FakeResponse, FakeTransport, session
+
 from quercus_tool.canvas import (
     MODULE_DISCOVERY_MAX_METADATA_REQUESTS,
     Quercus,
     parse_duration,
 )
+from quercus_tool.client import CanvasClient
 from quercus_tool.errors import NetworkError, SessionRejectedError, UsageError
 
 
@@ -219,6 +222,32 @@ class CanvasTests(unittest.TestCase):
         self.assertEqual(len(metadata_calls), MODULE_DISCOVERY_MAX_METADATA_REQUESTS)
         module_call = next(call for call in client.calls if call[0].endswith("/modules"))
         self.assertEqual(module_call[3], 1)
+
+    def test_empty_modules_do_not_exhaust_discovery_before_the_first_nonempty_one(self):
+        modules = [{"id": i, "items_count": 0, "items": []} for i in range(1, 9)]
+        modules.append({"id": 9, "items_count": 1})
+        client = DisabledCollectionClient(
+            pages_error=disabled_pages_error(), modules=modules,
+            objects={
+                ("module", 9): [{"type": "Page", "page_url": "labs"}],
+                "/api/v1/courses/10/pages/labs": {"title": "Labs"},
+            },
+        )
+        pages = Quercus(client).pages(10, limit=10)
+        self.assertEqual([page["title"] for page in pages], ["Labs"])
+        self.assertEqual([call[0] for call in client.calls if call[0].endswith("/items")],
+                         ["/api/v1/courses/10/modules/9/items"])
+
+    def test_large_module_discovery_keeps_the_bounded_first_page(self):
+        transport = FakeTransport([
+            FakeResponse(200, [{"id": 3, "items_count": 120}]),
+            FakeResponse(200, [{"id": i} for i in range(100)], headers={
+                "Link": '<https://q.utoronto.ca/api/v1/courses/10/modules/3/items?page=2>; rel="next"'
+            }),
+        ])
+        items = Quercus(CanvasClient(session(), transport=transport))._visible_module_items(10)
+        self.assertEqual(len(items), 100)
+        self.assertEqual(len(transport.calls), 2)
 
     def test_module_item_collection_calls_are_bounded(self):
         modules = [{"id": value, "items_count": 1} for value in range(1, 11)]
